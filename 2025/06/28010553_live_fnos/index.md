@@ -177,6 +177,11 @@ systemctl disable docker dsmgr apparmor
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 sed -i '/^ExecStart=\/usr\/trim\/bin\/triminit/a ExecStartPost=modprobe scsi_debug inq_product=GreenDamTan dev_size_mb=128' /etc/systemd/system/trim_init.service
 rm /etc/fstab
+mkdir -p /{dev,run,proc,sys,tmp}
+cat << 'EOF' >> /etc/systemd/system/postgresql@15-main.service.d/override.conf
+ExecStartPre=/bin/chown -R postgres:postgres /var/lib/postgresql/15/main
+ExecStartPre=/bin/chmod 700 /var/lib/postgresql/15/main
+EOF
 depmod
 exit
 ```  
