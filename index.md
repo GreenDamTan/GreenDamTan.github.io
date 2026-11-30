@@ -11,6 +11,8 @@
 
 # 目录
 ## 2026
+### 202611
+[在飞牛OS上部署打包的SillyTavern](2026/11/301742_SillyTavern/index.md)
 ### 202610
 [使用Strata部署180B大模型Qwen3.8-Flash-Next](2026/10/161140_qwen_strata/index.md)
 ### 202609
