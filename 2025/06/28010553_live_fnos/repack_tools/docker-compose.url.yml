@@ -1,0 +1,20 @@
+services:
+  repack:
+    image: makedie/fnos:repack-livecd-tools
+    # 在 WebUI 中只需改下载 URL 和输出目录
+    environment:
+      INPUT_ISO: "${INPUT_ISO:-https://iso.liveupdate.fnnas.com/x86_64/trim/fnos_Mainland-PE_x86_1.2.1202_3296.iso?sign=09ea645356adf3e6f9c82c4592dae675&t=1797478565}"
+      DOWNLOAD_THREADS: "${DOWNLOAD_THREADS:-8}"
+    volumes:
+      # 默认由镜像提供匿名卷。如需自选工作区，取消下一行注释并修改挂载来源
+      # - /vol1/work:/scratch
+      - type: bind
+        source: "${OUTPUT_DIR:-/vol1/iso/output}"
+        target: /output
+    cap_add: [SYS_ADMIN]
+    security_opt: [apparmor:unconfined]
+    tmpfs:
+      # 使用内存盘时只取消下一行注释，避免重复挂载 /scratch
+      # - /scratch:exec,size=16g
+      - /tmp:exec,size=512m
+    restart: "no"

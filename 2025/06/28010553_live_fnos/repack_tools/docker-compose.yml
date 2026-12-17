@@ -1,0 +1,26 @@
+services:
+  repack:
+    image: makedie/fnos:repack-livecd-tools
+    # 在 WebUI 中只需改以下两个绝对路径
+    environment:
+      INPUT_ISO: &iso "${INPUT_ISO:-/vol1/iso/fnos_Mainland-PE_x86_1.2.1200_3312.iso}"
+    volumes:
+      # 默认由镜像提供匿名卷。如需自选工作区，取消下一行注释并修改挂载来源
+      # - /vol1/work:/scratch
+      - type: bind
+        source: "${OUTPUT_DIR:-/vol1/iso/output}"
+        target: /output
+      - type: bind
+        source: *iso
+        target: /source.iso
+        read_only: true
+        bind:
+          create_host_path: false
+    network_mode: none
+    cap_add: [SYS_ADMIN]
+    security_opt: [apparmor:unconfined]
+    tmpfs:
+      # 使用内存盘时只取消下一行注释，避免重复挂载 /scratch
+      # - /scratch:exec,size=16g
+      - /tmp:exec,size=512m
+    restart: "no"

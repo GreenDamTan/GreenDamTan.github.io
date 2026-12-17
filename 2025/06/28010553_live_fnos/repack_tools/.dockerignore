@@ -1,0 +1,4 @@
+**
+!Dockerfile
+!scripts/*.sh
+!templates/grub-embed.cfg

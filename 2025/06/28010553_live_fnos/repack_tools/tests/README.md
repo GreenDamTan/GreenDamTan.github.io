@@ -1,0 +1,101 @@
+# 在 Windows 上运行 QEMU 回归测试
+
+准备 Python 3、Paramiko 和带 EDK II 固件及用户态网络的 Windows QEMU。
+默认安装目录为 `C:\Program Files\qemu`，可用 `QEMU_DIR` 覆盖。
+虚拟机使用 4 核、8 GiB 内存，默认使用 TCG。
+可用 `--accel whpx` 切换加速方式。
+建议一次只启动一台。
+
+## 启动测试机
+
+在 `repack_tools/` 目录下打开 PowerShell，执行以下命令。
+若成品保存在其他目录，请修改 `$iso`。
+
+```powershell
+$iso = '_work/output/fnos_Mainland-PE_x86_1.2.1200_3312-live.iso'
+python tests/vm.py $iso --disk
+```
+
+- 默认从 BIOS 启动，测试 UEFI 时在启动命令末尾加 `--uefi`。
+- `--disk` 创建或复用 32 GiB 的稀疏 qcow2 文件，退出后保留数据。
+  不要接入物理盘。
+- 默认工作目录为 `_work/qemu/0/`，串口输出在 `serial.log`。
+  设置 `FNOS_VM_SLOT` 可切换编号。
+  默认编号 0 使用原端口。
+  并行运行时，为额外实例指定正整数编号。
+  启动、监视器和探测脚本使用相同的编号。
+- 虚拟机后台运行。
+  用 `python tests/vm.py --monitor "screendump screen.png -f png"` 查看屏幕。
+  在菜单倒计时内用 `python tests/vm.py --monitor "sendkey down"` 下移，按需重复，
+  再用 `python tests/vm.py --monitor "sendkey ret"` 确认。
+
+## 等待服务就绪并检查
+
+服务端口绑定在本机 `127.0.0.1`。
+额外实例从编号 1 开始，每增加一个编号，本机端口增加 1000。
+
+| FNOS_VM_SLOT | SSH | PostgreSQL | Web |
+| --- | --- | --- | --- |
+| 未设置或 0 | 22 | 5432 | 5666 |
+| 1 | 20022 | 20543 | 20566 |
+| 2 | 21022 | 21543 | 21566 |
+
+默认实例使用原端口。
+端口被占用时启动失败，可查看工作目录中的 `qemu.log`。
+
+TCG 启动可能需要数分钟。
+默认地址为 `http://127.0.0.1:5666/`。
+等到对应的 Web 地址可以访问后，再运行探测脚本。
+按实际启动方式追加 `--uefi`、`--toram` 或两者。
+
+```powershell
+python tests/probe.py
+```
+
+探测脚本检查 HTTP、数据库免密查询、SSH 密码登录、Live 挂载、内存盘和核心服务，并列出失败单元。
+验收 Web 初始化和建池时，使用获授权的一次性管理员，仅选择 32 GiB 测试盘，确认能创建存储空间并读写文件。
+
+只在已确认 `/run/live/medium` 为 `tmpfs` 的虚拟机上测试强制弹出只读光盘。
+执行以下命令，确认 `live` 显示 `[not inserted]` 后，按原参数再次运行探测脚本。
+
+```powershell
+python tests/vm.py --monitor "eject -f live"
+python tests/vm.py --monitor "info block"
+```
+
+完成测试并同步数据后，退出虚拟机。
+
+```powershell
+python tests/vm.py --monitor "quit"
+```
+
+## 已验证范围
+
+2026-12-16 使用 Windows QEMU TCG 分批测试了[样本安装盘](../DEVELOPMENT.md)生成的 LiveCD。
+本机 WHPX 曾在启动时停顿，改用 TCG 后完成以下四组测试。
+
+| 编号 | 固件 | 菜单 | 验证结果 |
+| --- | --- | --- | --- |
+| 0 | BIOS | 默认 | 从 ISO 读取，完成 Web 初始化和建盘后复测通过 |
+| 1 | UEFI | DEBUG nomsi | 从 ISO 读取，内核命令行含 pci=nomsi，检查通过 |
+| 2 | BIOS | toram DEBUG | 确认 tmpfs 并弹盘，Web 就绪后检查通过 |
+| 3 | UEFI | toram | 确认 tmpfs 并弹盘，检查通过 |
+
+四组均通过 DHCP、Web、SSH、PostgreSQL 免密查询、内存盘和核心服务检查。
+未配置 UPS 时，`nut-server.service` 报告没有设备定义。
+
+BIOS 默认模式下通过 Web 创建了 Basic 单盘 ext4 存储空间。
+确认 `/vol1` 挂载选项包含 `trimacl` 和 `prjquota`，并完成了临时文件的写入、同步、读回与删除。
+另在修复 Samba 目录前的构建上验证了重启后 `/etc` 下的临时标记消失。
+
+2026-12-17 对 1.2.1200 的容器打包与 URL 下载版本检查了 BIOS 和 UEFI 引导记录。
+这些构建未重新运行上述四组测试。
+
+### 1.2.1202 公开 CDN 样本
+
+使用 BIOS 默认模式启动，运行内核为 `6.18.18.c1274-trim`。
+已通过本机 22、5432 和 5666 端口分别验证 SSH 登录、PostgreSQL 免密查询和 Web 访问。
+
+首次探测时 `nmbd` 启动失败，systemd 记录的结果为 `protocol`。
+手动重启该服务后探测通过，冷启动失败原因尚未确定。
+本次未验证 UEFI 实际启动、内存启动或物理机。

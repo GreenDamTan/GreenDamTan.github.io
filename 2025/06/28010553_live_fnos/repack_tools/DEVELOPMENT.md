@@ -1,0 +1,94 @@
+# fnOS LiveCD 构建与故障排查
+
+## 构建工具镜像
+
+在本目录执行以下命令。
+构建镜像时可用 `--build-arg DEBIAN_MIRROR=镜像站地址` 指定 Debian 软件源。
+以下示例将工作区放在内存盘，避免占用 Docker 数据盘。
+使用默认匿名卷时，去掉 `WORKSPACE=tmpfs`。
+
+```bash
+docker build -t fnos-live:local .
+WORKSPACE=tmpfs REPACK_IMAGE=fnos-live:local bash build.sh /mnt/d/BaiduYunDownload/fnos_Mainland-PE_x86_1.2.1200_3312.iso ./_work/output
+```
+
+## 内核来源与验收
+
+**只能使用 `trimfs.tgz` 内目标 rootfs 的内核。**
+安装 ISO 中用于启动安装器的内核和构建主机的内核均不得用于 LiveCD。
+即使版本号相同，也要从目标 rootfs 复制内核文件。
+
+在目标 rootfs 中按同一个版本号匹配以下三项。
+
+- `/boot/vmlinuz-<版本>`
+- `/boot/config-<版本>`
+- `/lib/modules/<版本>/`
+
+只有唯一匹配时才能继续。
+找不到或匹配到多组时，先检查安装盘布局和残留文件，禁止回退到安装器内核。
+将选中的内核原样复制到成品的 `/live/vmlinuz`，在目标 rootfs 内为该版本重新生成 initramfs。
+
+验收时分别提取成品的 `/live/vmlinuz` 和原始 `trimfs.tgz` 中的 `./boot/vmlinuz-<版本>`。
+用 `cmp` 比对文件内容，启动后再用 `uname -r` 核对实际运行版本。
+
+## 适配新的安装盘
+
+1. 检查 [repack.sh](scripts/repack.sh) 读取的 `config/trimfs.conf`。
+   核对 `trimfs.tgz` 的大小和解包后的 `usr/trim/etc/version`。
+   解包时保留数字属主，排除模板遗留的 Docker 块设备 `backingFsBlockDev`。
+2. 检查 [prepare.sh](scripts/prepare.sh) 能否在目标 rootfs 中唯一配对
+   `boot/vmlinuz-*`、`boot/config-*` 和 `lib/modules/` 下的模块目录。
+   安装器和目标系统可能使用不同内核，根目录的旧符号链接也可能失效。
+3. 核对 [rootfs.sh](scripts/rootfs.sh) 中的服务名、配置文件路径和权限。
+   工具清空模板中的 `fstab`，避免挂载制作机器的分区。
+   启动后检查 `triminit` 是否将 `trimafs` 挂载到 `/fs`。
+4. 在目标系统的 chroot 中生成 initramfs，用 `lsinitramfs` 检查 live-boot 脚本和存储驱动。
+   [iso.sh](scripts/iso.sh) 使用同一套参数生成 BIOS 与 UEFI 菜单。
+   写入 ISO 后检查两种引导记录，再按 [QEMU 回归步骤](tests/README.md) 验证启动。
+
+## 已知问题
+
+- `mkinitramfs` 报缺少 `/var/tmp` 时，检查目标系统是否已创建该目录并设置权限为 `1777`。
+  WSL 未加载 MD 子系统时，`mdadm` 可能提示无法自动扫描阵列。
+  已验证的样本仍能正常启动。
+- 如果 SSH 在网络服务初始化后被关闭，检查 `/usr/trim/etc/network_ssh.conf`。
+  样本中的网络服务在首次创建此文件时会关闭 SSH，工具提前创建权限为 `0600` 的空文件。
+- 如果 `nmbd` 在冷启动时报缺少目录，检查 `/var/log/samba` 和 `/var/cache/samba`。
+  如果 `fnvfs` 日志轮转报找不到 `syslog` 账户，检查轮转配置是否使用实际存在的 `root:adm`。
+
+### UEFI 构建机卸载 root/sys 时报 target is busy
+
+在 UEFI 构建机上，普通绑定挂载 `/sys` 后，chroot 内可能看不到 EFI 变量。
+fnOS 1.2.1200 的 `mdadm` 钩子会尝试在 `/sys/firmware/efi/efivars` 挂载 `efivarfs`。
+如果子挂载仍在，直接卸载父目录就会失败。
+
+在构建容器退出前，用 `findmnt -R "$work/root/sys"` 查看挂载树。
+正常流程和异常清理均使用 `umount -R` 卸载工作区内的挂载树。
+卸载失败时保留工作区，避免清理仍在挂载的文件系统。
+
+## 已验证的安装盘
+
+### 本地安装盘 1.2.1200
+
+样本为 `fnos_Mainland-PE_x86_1.2.1200_3312.iso`，SHA256 为
+`098249356601116fe76668f548955ec192288290464d64a2cd91629534309b18`。
+
+安装器使用 Debian 13，目标系统使用 Debian 12.12。
+目标系统残留 `6.12.18-trim` 模块，实际配对的内核为 `6.18.51.c1221-trim`。
+成品 `/live/vmlinuz` 与安装包中对应的内核文件 SHA256 一致。
+
+完整打包使用 tmpfs，工作区峰值约 11 GiB。
+默认匿名卷和自选目录验证了失败清理与已有文件保留。
+URL 下载验证了多连接分段、服务器忽略 Range 时的下载，以及断网复用同名缓存。
+缓存命中测试在开始提取系统后停止。
+
+### CDN 安装盘 1.2.1202
+
+样本为 `fnos_Mainland-PE_x86_1.2.1202_3296.iso`，SHA256 为
+`554b95449ae7ef8879c2e5d293c695bd7a57550fe130427b8a687b07ba0559bb`。
+
+使用包含 `sign` 和 `t` 的完整 URL 下载，缓存和成品文件名均不含查询参数。
+再次打包时复用已下载的安装盘，配对的内核为 `6.18.18.c1274-trim`。
+已检查 BIOS 和 UEFI 引导记录，并在 Windows 下核对成品校验文件。
+`cmp` 确认两份内核逐字节一致，内核 SHA256 为
+`406f96678dea52f2c1c088fc0316e67353d7bb9d85d8cacb7bc215a5ed7f5990`。
