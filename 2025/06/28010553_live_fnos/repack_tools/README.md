@@ -180,11 +180,21 @@ URL 路径的最后一段应为 ISO 文件名。
 | 序号 | 启动项 | 用途 |
 | --- | --- | --- |
 | 1 | FNOS Live | 从介质读取 SquashFS，写入内存 |
-| 2 | FNOS Live DEBUG | 增加屏幕和串口日志 |
-| 3 | FNOS Live DEBUG nomsi | 调试并禁用 MSI |
-| 4 | FNOS Live toRam | 复制 SquashFS 到内存后运行 |
-| 5 | FNOS Live toRam DEBUG | 内存运行并输出调试日志 |
-| 6 | FNOS Live toRam DEBUG nomsi | 内存运行并禁用 MSI |
+| 2 | FNOS Live DEBUG | 用默认硬件参数查看详细启动日志 |
+| 3 | FNOS Live Compatibility | 使用旧教程的硬件兼容参数 |
+| 4 | FNOS Live Compatibility DEBUG | 调试兼容模式 |
+| 5 | FNOS Live Compatibility DEBUG nomsi | 调试兼容模式并禁用 PCI MSI |
+| 6 | FNOS Live toRam | 复制 SquashFS 到内存后运行 |
+| 7 | FNOS Live toRam DEBUG | 在内存中调试默认配置 |
+| 8 | FNOS Live toRam Compatibility | 在内存中运行兼容模式 |
+| 9 | FNOS Live toRam Compatibility DEBUG | 在内存中调试兼容模式 |
+| 10 | FNOS Live toRam Compatibility DEBUG nomsi | 在内存中调试兼容模式并禁用 PCI MSI |
+
+所有启动项都将内核日志输出到首个串口（`ttyS0`，115200 波特）和本地屏幕，优先使用本地控制台。
+普通启动保留 `quiet splash`，需要详细日志时选择对应的 `DEBUG` 项。
+
+默认配置使用系统的网卡命名规则。若启动遇到硬件兼容问题，可尝试 `Compatibility`。
+该模式恢复 `eth0` 等传统网卡命名，调整中断和 CPU 调频设置，并关闭 Spectre V2 缓解措施。
 
 从控制台查看 DHCP 分配的地址，在浏览器中访问 `http://设备地址:5666/`。
 
@@ -197,6 +207,33 @@ URL 路径的最后一段应为 ISO 文件名。
 使用 `toRam` 时，运行 `findmnt /run/live/medium` 确认文件系统为 `tmpfs`。
 飞牛还可能将光盘挂载到 `/mnt/trim/ext/`。
 移除光盘前，请在飞牛中检查外接设备占用并正常弹出。
+
+### 启动参数对照
+
+表中五列依次对应菜单第 1 至 5 项。第 6 至 10 项沿用对应列的参数，另加 `toram=filesystem.squashfs`。
+✓ 表示传入该参数，— 表示省略。普通启动和普通 DEBUG 均沿用内核默认的 PCIe ASPM 策略。
+
+| 内核参数 | 普通 | 普通 DEBUG | 兼容 | 兼容 DEBUG | 兼容 DEBUG nomsi |
+| --- | --- | --- | --- | --- | --- |
+| `boot=live` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `modprobe.blacklist=pcspkr` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `console=ttyS0,115200` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `console=tty0` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `quiet` | ✓ | — | ✓ | — | — |
+| `splash` | ✓ | — | ✓ | — | — |
+| `panic=5` | ✓ | — | ✓ | — | — |
+| `debug=1` | — | ✓ | — | ✓ | ✓ |
+| `panic=0` | — | ✓ | — | ✓ | ✓ |
+| `pcie_aspm=off` | — | — | ✓ | ✓ | ✓ |
+| `intremap=off` | — | — | ✓ | ✓ | ✓ |
+| `amd_iommu_intr=legacy` | — | — | ✓ | ✓ | ✓ |
+| `net.ifnames=0` | — | — | ✓ | ✓ | ✓ |
+| `split_lock_detect=off` | — | — | ✓ | ✓ | ✓ |
+| `intel_pstate=disable` | — | — | ✓ | ✓ | ✓ |
+| `amd_pstate=disable` | — | — | ✓ | ✓ | ✓ |
+| `nox2apic` | — | — | ✓ | ✓ | ✓ |
+| `spectre_v2=off` | — | — | ✓ | ✓ | ✓ |
+| `pci=nomsi` | — | — | — | — | ✓ |
 
 有关内核选择、已验证的安装盘和已知问题，请参阅[构建与故障排查](DEVELOPMENT.md)。
 虚拟机启动与检查步骤见 [QEMU 回归测试](tests/README.md)。

@@ -29,6 +29,11 @@ python tests/vm.py $iso --disk
   在菜单倒计时内用 `python tests/vm.py --monitor "sendkey down"` 下移，按需重复，
   再用 `python tests/vm.py --monitor "sendkey ret"` 确认。
 
+按[启动项顺序](../README.md)核对 BIOS 和 UEFI 的十项平铺菜单。
+进入系统后查看 `/proc/cmdline`，各项都应包含 `console=ttyS0,115200 console=tty0`。
+仅第 3 至 5 项和第 8 至 10 项使用兼容参数（含 `pcie_aspm=off` 和 `net.ifnames=0`），
+仅第 5 和第 10 项包含 `pci=nomsi`，第 6 至 10 项均包含 `toram=filesystem.squashfs`。
+
 ## 等待服务就绪并检查
 
 服务端口绑定在本机 `127.0.0.1`。

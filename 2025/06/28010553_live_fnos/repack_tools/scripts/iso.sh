@@ -17,9 +17,10 @@ set default=0
 set gfxmode=800x600,auto
 insmod all_video
 EOF
-common='boot=live intremap=off amd_iommu_intr=legacy net.ifnames=0 split_lock_detect=off pcie_aspm=off intel_pstate=disable amd_pstate=disable nox2apic spectre_v2=off'
+common='boot=live modprobe.blacklist=pcspkr console=ttyS0,115200 console=tty0'
+compat='pcie_aspm=off intremap=off amd_iommu_intr=legacy net.ifnames=0 split_lock_detect=off intel_pstate=disable amd_pstate=disable nox2apic spectre_v2=off'
 for mode in live toram; do
-    for variant in normal debug nomsi; do
+    for variant in normal debug compat compat-debug compat-debug-nomsi; do
         id=$mode
         title='FNOS Live'
         args=$common
@@ -27,16 +28,20 @@ for mode in live toram; do
             title+=' toRam'
             args+=' toram=filesystem.squashfs'
         fi
-        if [[ $variant == normal ]]; then
-            args+=' quiet splash panic=5'
-        else
-            id+="-$variant"
+        if [[ $variant != normal ]]; then id+="-$variant"; fi
+        if [[ $variant == compat* ]]; then
+            title+=' Compatibility'
+            args+=" $compat"
+        fi
+        if [[ $variant == *debug* ]]; then
             title+=' DEBUG'
-            args+=' debug=1 console=tty0 console=ttyS0,115200 panic=0'
-            if [[ $variant == nomsi ]]; then
-                title+=' nomsi'
-                args+=' pci=nomsi'
-            fi
+            args+=' debug=1 panic=0'
+        else
+            args+=' quiet splash panic=5'
+        fi
+        if [[ $variant == *-nomsi ]]; then
+            title+=' nomsi'
+            args+=' pci=nomsi'
         fi
         cat >>isolinux/isolinux.cfg <<EOF
 LABEL $id
