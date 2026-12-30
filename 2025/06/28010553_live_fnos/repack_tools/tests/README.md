@@ -29,10 +29,24 @@ python tests/vm.py $iso --disk
   在菜单倒计时内用 `python tests/vm.py --monitor "sendkey down"` 下移，按需重复，
   再用 `python tests/vm.py --monitor "sendkey ret"` 确认。
 
-按[启动项顺序](../README.md)核对 BIOS 和 UEFI 的十项平铺菜单。
-进入系统后查看 `/proc/cmdline`，各项都应包含 `console=ttyS0,115200 console=tty0`。
-仅第 3 至 5 项和第 8 至 10 项使用兼容参数（含 `pcie_aspm=off` 和 `net.ifnames=0`），
-仅第 5 和第 10 项包含 `pci=nomsi`，第 6 至 10 项均包含 `toram=filesystem.squashfs`。
+## 验证 GRUB 菜单
+
+分别检查 BIOS 和 UEFI 的[四个启动项和高级设置](../README.md)。
+首次进入等待 5 秒，确认自动启动第一项。其他测试在倒计时内操作。
+
+1. 依次选择四种启动方式，核对 `/proc/cmdline` 与[基础参数表](../README.md)。
+   四项均应包含 `console=ttyS0,115200 console=tty0`，默认不追加高级设置中的参数。
+2. 选中第五项，输入编号并回车。例如输入 10 时用监视器依次发送 `sendkey 1`、`sendkey 0`、`sendkey ret`。
+   检查单项、组合、重复切换和无效输入。输入 0 返回，等待超过 5 秒，确认仍停在主菜单。
+3. 重进高级页核对勾选状态。用 11 打开 i915 选择页，依次验证 0、1、2、3 和 D。
+   用 R 清空所有设置，重启后也应为默认值。
+4. 用第 1、4、10 项和 GuC 模式 3 启动，确认仅追加一次
+   `pcie_aspm=off net.ifnames=0 pci=nomsi i915.enable_guc=3`。
+   在没有 Intel GPU 的虚拟机中只验证参数传递。实机还需核对 i915 加载日志和固件状态。
+
+除了虚拟光驱，还要将同一 ISO 作为只读原始磁盘接到虚拟 USB 控制器上测试直写引导，
+再把 ISO 作为文件复制进 Ventoy 测试盘验证。两种方式都不应同时挂载虚拟光驱。
+Ventoy 还需检查 `/run/live/medium` 的实际来源。
 
 ## 等待服务就绪并检查
 
@@ -75,6 +89,28 @@ python tests/vm.py --monitor "quit"
 ```
 
 ## 已验证范围
+
+### GRUB 高级设置
+
+2026-12-30 使用已有 1.2.1200_3312 LiveCD 的内核、initramfs 和 SquashFS 重建引导层。
+以下测试在 Windows QEMU TCG 上进行，未重新解包安装盘。
+
+| 介质 | 固件 | 启动项 | 高级设置 |
+| --- | --- | --- | --- |
+| 光驱 | BIOS | DEBUG | 第 1、4、10 项，GuC 3 |
+| 光驱 | UEFI | 默认倒计时 | 默认 |
+| USB 直写 | BIOS | toRam DEBUG | GuC 1 |
+| USB 直写 | UEFI | toRam | 默认 |
+| Ventoy 1.1.12 普通模式 | BIOS | DEBUG | 第 1 项开关两次，GuC 2 |
+| Ventoy 1.1.12 普通模式 | UEFI | DEBUG | GuC 0 |
+
+六组均核对了内核命令行、Web、SSH、PostgreSQL、内存盘和 Live 挂载。
+USB 直写两组的介质挂载类型均为 `tmpfs`，Ventoy 两组均从 `/dev/mapper/ventoy` 读取。
+BIOS 光驱和 UEFI 直写两组的 `nmbd` 冷启动报 `protocol`，手动重启该服务后复测通过。
+
+另检查了重复进入、无效输入、重置和重启清空。未验证物理机或 i915 固件实际加载。
+
+### 早期平铺菜单
 
 2026-12-16 使用 Windows QEMU TCG 分批测试了[样本安装盘](../DEVELOPMENT.md)生成的 LiveCD。
 本机 WHPX 曾在启动时停顿，改用 TCG 后完成以下四组测试。

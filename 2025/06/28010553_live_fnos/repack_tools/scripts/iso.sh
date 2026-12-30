@@ -2,65 +2,17 @@
 set -euo pipefail
 stage=$work/iso
 cd "$stage"
-mkdir -p boot/grub EFI/BOOT isolinux
-cp /usr/lib/ISOLINUX/isolinux.bin /usr/lib/syslinux/modules/bios/{ldlinux,menu,libutil,libcom32}.c32 isolinux/
-cat >isolinux/isolinux.cfg <<'EOF'
-UI menu.c32
-MENU TITLE fnOS Live
-MENU RESOLUTION 640 480
-DEFAULT live
-TIMEOUT 50
-EOF
-cat >boot/grub/grub.cfg <<'EOF'
-set timeout=5
-set default=0
-set gfxmode=800x600,auto
-insmod all_video
-EOF
-common='boot=live modprobe.blacklist=pcspkr console=ttyS0,115200 console=tty0'
-compat='pcie_aspm=off intremap=off amd_iommu_intr=legacy net.ifnames=0 split_lock_detect=off intel_pstate=disable amd_pstate=disable nox2apic spectre_v2=off'
-for mode in live toram; do
-    for variant in normal debug compat compat-debug compat-debug-nomsi; do
-        id=$mode
-        title='FNOS Live'
-        args=$common
-        if [[ $mode == toram ]]; then
-            title+=' toRam'
-            args+=' toram=filesystem.squashfs'
-        fi
-        if [[ $variant != normal ]]; then id+="-$variant"; fi
-        if [[ $variant == compat* ]]; then
-            title+=' Compatibility'
-            args+=" $compat"
-        fi
-        if [[ $variant == *debug* ]]; then
-            title+=' DEBUG'
-            args+=' debug=1 panic=0'
-        else
-            args+=' quiet splash panic=5'
-        fi
-        if [[ $variant == *-nomsi ]]; then
-            title+=' nomsi'
-            args+=' pci=nomsi'
-        fi
-        cat >>isolinux/isolinux.cfg <<EOF
-LABEL $id
-  MENU LABEL $title
-  KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd.img $args
-EOF
-        cat >>boot/grub/grub.cfg <<EOF
-menuentry "$title" {
-    linux /live/vmlinuz $args
-    initrd /live/initrd.img
-}
-EOF
-    done
-done
-grub-script-check boot/grub/grub.cfg
-grub-mkstandalone -O x86_64-efi --modules="part_gpt part_msdos fat iso9660 search_fs_file normal linux" \
-    --locales="" --themes="" --fonts="" -o EFI/BOOT/BOOTX64.EFI \
-    "boot/grub/grub.cfg=/tools/templates/grub-embed.cfg"
+mkdir -p boot/grub/i386-pc EFI/BOOT
+cp /tools/templates/{grub,advanced}.cfg boot/grub/
+for cfg in /tools/templates/*.cfg; do grub-script-check "$cfg"; done
+
+modules="part_gpt part_msdos fat iso9660 search search_fs_file normal configfile linux read echo test true"
+embed="boot/grub/grub.cfg=/tools/templates/grub-embed.cfg"
+grub-mkstandalone -O i386-pc --install-modules="$modules biosdisk" --modules="$modules biosdisk" \
+    --locales="" --themes="" --fonts="" -o "$work/core.img" "$embed"
+cat /usr/lib/grub/i386-pc/cdboot.img "$work/core.img" >boot/grub/i386-pc/eltorito.img
+grub-mkstandalone -O x86_64-efi --modules="$modules" \
+    --locales="" --themes="" --fonts="" -o EFI/BOOT/BOOTX64.EFI "$embed"
 esp=$work/efi.img
 truncate -s 20M "$esp"
 mkfs.vfat "$esp"
@@ -75,11 +27,11 @@ stage_out=$(mktemp -d "$out/.fnos-live.XXXXXXXX")
 trap 'rm -f -- "$tmp" "$tmp.sha256" "$stage_out/$name"; rmdir "$stage_out"' EXIT
 tmp="$stage_out/image.iso"
 xorriso -as mkisofs -iso-level 3 -r -J -V FNOS_LIVE -o "$tmp" \
-    -isohybrid-mbr /usr/lib/ISOLINUX/isohdpfx.bin -partition_offset 16 \
-    -c isolinux/boot.cat -b isolinux/isolinux.bin \
-    -no-emul-boot -boot-load-size 4 -boot-info-table \
+    --grub2-mbr /usr/lib/grub/i386-pc/boot_hybrid.img -partition_offset 16 \
+    -c boot/grub/boot.cat -b boot/grub/i386-pc/eltorito.img \
+    -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
     -eltorito-alt-boot -e --interval:appended_partition_2:all:: \
-    -no-emul-boot -isohybrid-gpt-basdat \
+    -no-emul-boot -appended_part_as_gpt \
     -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B "$esp" .
 xorriso -indev "$tmp" -report_el_torito plain > $work/boot.txt
 grep 'El Torito boot img' $work/boot.txt | grep BIOS

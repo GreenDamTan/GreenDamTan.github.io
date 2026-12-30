@@ -19,7 +19,7 @@ if [[ ! -e /usr/trim/etc/network_ssh.conf ]]; then
     install -m 600 /dev/null /usr/trim/etc/network_ssh.conf
 fi
 systemctl enable ssh
-systemctl disable docker dsmgr apparmor
+systemctl disable docker dsmgr
 # 模板未定义 syslog 用户，fnvfs.log 的实际属主是 root:adm。
 if [[ -f /etc/logrotate.d/fnvfs ]] && ! getent passwd syslog >/dev/null; then
     sed -i 's/create 0640 syslog adm/create 0640 root adm/' /etc/logrotate.d/fnvfs

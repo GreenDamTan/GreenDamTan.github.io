@@ -46,6 +46,19 @@ WORKSPACE=tmpfs REPACK_IMAGE=fnos-live:local bash build.sh /mnt/d/BaiduYunDownlo
    [iso.sh](scripts/iso.sh) 使用同一套参数生成 BIOS 与 UEFI 菜单。
    写入 ISO 后检查两种引导记录，再按 [QEMU 回归步骤](tests/README.md) 验证启动。
 
+## GRUB 引导与高级设置
+
+构建镜像预装 `grub-pc-bin` 和 `grub-efi-amd64-bin`。
+BIOS 使用 `cdboot.img` 和独立核心生成 El Torito 引导镜像，使用 `boot_hybrid.img` 支持写盘引导。
+UEFI 从追加的 FAT 分区加载 `EFI/BOOT/BOOTX64.EFI`。
+
+两套引导器都通过 `grub-embed.cfg` 搜索 Live 介质，进入同一份 `boot/grub/grub.cfg`。
+高级设置使用 `source` 执行 `advanced.cfg`，在主菜单环境中保留选择。
+每次刷新按编号重建附加参数，GuC 单独保存，启动时合并。不写入 `grubenv`。
+
+调整交互命令时同步检查 BIOS 精简模块列表。语法检查不能发现运行时缺失的模块，
+需在两种固件下实际进入高级设置并核对内核命令行。
+
 ## 已知问题
 
 - `mkinitramfs` 报缺少 `/var/tmp` 时，检查目标系统是否已创建该目录并设置权限为 `1777`。

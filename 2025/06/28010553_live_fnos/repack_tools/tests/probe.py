@@ -62,7 +62,7 @@ for unit in ssh trim_init trim_main postgresql@15-main trim_nginx nmbd; do
     printf '%s ' "$unit"
     systemctl is-active "$unit"
 done
-for unit in docker dsmgr apparmor; do
+for unit in docker dsmgr; do
     if systemctl is-enabled --quiet "$unit"; then echo "仍启用 $unit"; exit 1; fi
 done
 systemctl --failed --no-pager

@@ -170,31 +170,23 @@ URL 路径的最后一段应为 ISO 文件名。
 - 固件放在 `overlay/usr/lib/firmware/`。
 - 内核模块放在对应版本的目录，例如 `overlay/usr/lib/modules/6.18.51.c1221-trim/updates/`。
 - 网卡命名可提供 `overlay/etc/systemd/network/99-default.link`。
-  默认引导参数包含 `net.ifnames=0`。
+  如需使用传统网卡名称，在高级设置中开启第 4 项 `net.ifnames=0`。
 
 ## 启动 LiveCD
 
-使用传统 BIOS 或关闭 Secure Boot 的 x86_64 UEFI，选择光驱启动。
-两种固件的菜单顺序相同，等待 5 秒后自动进入第一项。
+传统 BIOS 和关闭 Secure Boot 的 x86_64 UEFI 共用 GRUB 菜单。
+用方向键选择，按回车确认。首次进入菜单后等待 5 秒会自动启动第一项。
 
 | 序号 | 启动项 | 用途 |
 | --- | --- | --- |
-| 1 | FNOS Live | 从介质读取 SquashFS，写入内存 |
-| 2 | FNOS Live DEBUG | 用默认硬件参数查看详细启动日志 |
-| 3 | FNOS Live Compatibility | 使用旧教程的硬件兼容参数 |
-| 4 | FNOS Live Compatibility DEBUG | 调试兼容模式 |
-| 5 | FNOS Live Compatibility DEBUG nomsi | 调试兼容模式并禁用 PCI MSI |
-| 6 | FNOS Live toRam | 复制 SquashFS 到内存后运行 |
-| 7 | FNOS Live toRam DEBUG | 在内存中调试默认配置 |
-| 8 | FNOS Live toRam Compatibility | 在内存中运行兼容模式 |
-| 9 | FNOS Live toRam Compatibility DEBUG | 在内存中调试兼容模式 |
-| 10 | FNOS Live toRam Compatibility DEBUG nomsi | 在内存中调试兼容模式并禁用 PCI MSI |
+| 1 | FNOS Live | 从介质读取 SquashFS |
+| 2 | FNOS Live DEBUG | 从介质读取并输出详细启动日志 |
+| 3 | FNOS Live toRam | 复制 SquashFS 到内存后运行 |
+| 4 | FNOS Live toRam DEBUG | 在内存中运行并输出详细启动日志 |
+| 5 | Advanced Settings | 调整本次启动参数，返回后选择前四项之一 |
 
 所有启动项都将内核日志输出到首个串口（`ttyS0`，115200 波特）和本地屏幕，优先使用本地控制台。
-普通启动保留 `quiet splash`，需要详细日志时选择对应的 `DEBUG` 项。
-
-默认配置使用系统的网卡命名规则。若启动遇到硬件兼容问题，可尝试 `Compatibility`。
-该模式恢复 `eth0` 等传统网卡命名，调整中断和 CPU 调频设置，并关闭 Spectre V2 缓解措施。
+非 DEBUG 启动项保留 `quiet splash`，日志较少。
 
 从控制台查看 DHCP 分配的地址，在浏览器中访问 `http://设备地址:5666/`。
 
@@ -202,38 +194,71 @@ URL 路径的最后一段应为 ISO 文件名。
 
 **对其他硬盘进行的格式化、建池和文件写入会保留。**
 
-普通模式需保留启动介质。
+前两项需保留启动介质。
 
 使用 `toRam` 时，运行 `findmnt /run/live/medium` 确认文件系统为 `tmpfs`。
 飞牛还可能将光盘挂载到 `/mnt/trim/ext/`。
 移除光盘前，请在飞牛中检查外接设备占用并正常弹出。
 
-### 启动参数对照
+### 高级设置
 
-表中五列依次对应菜单第 1 至 5 项。第 6 至 10 项沿用对应列的参数，另加 `toram=filesystem.squashfs`。
-✓ 表示传入该参数，— 表示省略。普通启动和普通 DEBUG 均沿用内核默认的 PCIe ASPM 策略。
+进入 `Advanced Settings` 后输入编号并按回车。第 1 至 10 项和第 12 至 15 项独立切换，`[x]` 表示追加参数，
+`[ ]` 表示省略。默认全部不勾选。第 11 项打开 Intel i915 选择页。
 
-| 内核参数 | 普通 | 普通 DEBUG | 兼容 | 兼容 DEBUG | 兼容 DEBUG nomsi |
-| --- | --- | --- | --- | --- | --- |
-| `boot=live` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `modprobe.blacklist=pcspkr` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `console=ttyS0,115200` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `console=tty0` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `quiet` | ✓ | — | ✓ | — | — |
-| `splash` | ✓ | — | ✓ | — | — |
-| `panic=5` | ✓ | — | ✓ | — | — |
-| `debug=1` | — | ✓ | — | ✓ | ✓ |
-| `panic=0` | — | ✓ | — | ✓ | ✓ |
-| `pcie_aspm=off` | — | — | ✓ | ✓ | ✓ |
-| `intremap=off` | — | — | ✓ | ✓ | ✓ |
-| `amd_iommu_intr=legacy` | — | — | ✓ | ✓ | ✓ |
-| `net.ifnames=0` | — | — | ✓ | ✓ | ✓ |
-| `split_lock_detect=off` | — | — | ✓ | ✓ | ✓ |
-| `intel_pstate=disable` | — | — | ✓ | ✓ | ✓ |
-| `amd_pstate=disable` | — | — | ✓ | ✓ | ✓ |
-| `nox2apic` | — | — | ✓ | ✓ | ✓ |
-| `spectre_v2=off` | — | — | ✓ | ✓ | ✓ |
-| `pci=nomsi` | — | — | — | — | ✓ |
+输入 `0` 并回车返回主菜单，倒计时停止。四个启动项共用刚才的设置。
+可以反复进入修改，输入 `R` 并回车恢复全部默认值。设置只在本次引导中有效，重启后清空。
+
+| 编号 | 内核参数 | 勾选后的作用 |
+| --- | --- | --- |
+| 1 | `pcie_aspm=off` | 让内核保留固件的 PCIe 链路节能配置 |
+| 2 | `intremap=off` | 禁用中断重映射 |
+| 3 | `amd_iommu_intr=legacy` | 使用 AMD IOMMU 传统中断模式 |
+| 4 | `net.ifnames=0` | 使用 `eth0` 等传统网卡名称 |
+| 5 | `split_lock_detect=off` | 关闭分裂锁检测 |
+| 6 | `intel_pstate=disable` | 禁用 Intel P-State 调频驱动 |
+| 7 | `amd_pstate=disable` | 禁用 AMD P-State 调频驱动 |
+| 8 | `nox2apic` | 禁用 x2APIC |
+| 9 | `spectre_v2=off` | 关闭 Spectre V2 缓解措施 |
+| 10 | `pci=nomsi` | 禁用 PCI MSI |
+| 11 | `i915.enable_guc` | 进入 GuC / HuC 选择页，取值见下表 |
+| 12 | `apparmor=0` | 仅本次启动关闭内核 AppArmor |
+| 13 | `nomodeset` | 禁用内核显示模式设置，用于排查启动黑屏 |
+| 14 | `nvme_core.default_ps_max_latency_us=0` | 默认关闭 NVMe 自主电源状态转换（APST），用于排查掉盘 |
+| 15 | `usbcore.autosuspend=-1` | 默认关闭 USB 自动休眠，用于排查空闲后设备掉线 |
+
+原 `Compatibility` 参数对应第 1 至 9 项全部勾选。只排查 MSI 问题时可以单独勾选第 10 项。
+
+打包时保留原系统的 `apparmor.service` 设置。第 12 项只影响 LiveCD 本次启动，
+与构建容器的 `apparmor:unconfined` 设置相互独立。
+
+### Intel i915 GuC / HuC
+
+在第 11 项中输入下表的选项并回车，选择后自动返回高级设置。
+这里的 `0` 表示禁用，恢复默认请用 `D`。
+
+| 输入 | 参数 | 作用 |
+| --- | --- | --- |
+| D | 省略 | 使用驱动默认值 |
+| 0 | `i915.enable_guc=0` | 禁用 GuC 提交和 HuC 加载 |
+| 1 | `i915.enable_guc=1` | 请求 GuC 提交 |
+| 2 | `i915.enable_guc=2` | 请求 HuC 加载 |
+| 3 | `i915.enable_guc=3` | 同时请求两者 |
+
+例如，需要在内存模式下排查 MSI 并启用 GuC 和 HuC 时，依次输入 `10`、`11`、`3`、`0`，
+每次输入后按回车，最后选择 `FNOS Live toRam DEBUG`。
+启动后用 `cat /proc/cmdline` 核对传入的参数。实际启用情况取决于 Intel GPU、驱动和固件。
+
+### 基础启动参数
+
+四项均使用 `boot=live modprobe.blacklist=pcspkr console=ttyS0,115200 console=tty0`。
+以下参数与高级设置叠加。
+
+| 启动项 | 追加参数 |
+| --- | --- |
+| FNOS Live | `quiet splash panic=5` |
+| FNOS Live DEBUG | `debug=1 panic=0` |
+| FNOS Live toRam | `toram=filesystem.squashfs quiet splash panic=5` |
+| FNOS Live toRam DEBUG | `toram=filesystem.squashfs debug=1 panic=0` |
 
 有关内核选择、已验证的安装盘和已知问题，请参阅[构建与故障排查](DEVELOPMENT.md)。
 虚拟机启动与检查步骤见 [QEMU 回归测试](tests/README.md)。
