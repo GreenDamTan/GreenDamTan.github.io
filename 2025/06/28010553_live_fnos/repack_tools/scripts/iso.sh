@@ -3,11 +3,30 @@ set -euo pipefail
 stage=$work/iso
 cd "$stage"
 mkdir -p boot/grub/i386-pc EFI/BOOT
+# 让 GRUB 和 live-boot 都按本次打包的标识定位介质。
+id=$(cat /proc/sys/kernel/random/uuid)
+mkdir -p .disk "$work/marker/conf"
+printf '%s\n' "$id" >.disk/live-uuid
+touch ".disk/fnos-$id"
+cp .disk/live-uuid "$work/marker/conf/uuid.conf"
+# 内核要求追加的未压缩 newc 归档从 4 字节边界开始。
+truncate -s %4 live/initrd.img
+(cd "$work/marker" && printf '%s\n' conf conf/uuid.conf | cpio -o -H newc --quiet) >>live/initrd.img
+sed "s/@MEDIA_ID@/$id/g" /tools/templates/grub-embed.cfg >"$work/embed.cfg"
 cp /tools/templates/{grub,advanced}.cfg boot/grub/
-for cfg in /tools/templates/*.cfg; do grub-script-check "$cfg"; done
+[[ $version =~ ^[0-9.]+$ && $kernel =~ ^[a-zA-Z0-9._+-]+$ ]] || exit 1
+cp -r /tools/mods/. boot/grub/
+cp /tools/repack-build.txt boot/grub/
+repack_build=$(<boot/grub/repack-build.txt)
+# Translate only the text menu banner, leaving all five entries selectable.
+msgfmt -o boot/grub/fnos.mo - <<EOF
+msgid "GNU GRUB  version %s"
+msgstr "   fnOS LiveCD $version  |  Linux $kernel  |  GRUB %s\n                  Repacker built $repack_build"
+EOF
+for cfg in "$work/embed.cfg" boot/grub/*.cfg; do grub-script-check "$cfg"; done
 
-modules="part_gpt part_msdos fat iso9660 search search_fs_file normal configfile linux read echo test true"
-embed="boot/grub/grub.cfg=/tools/templates/grub-embed.cfg"
+modules="part_gpt part_msdos fat iso9660 search search_fs_file normal configfile linux read echo test true regexp gettext"
+embed="boot/grub/grub.cfg=$work/embed.cfg"
 grub-mkstandalone -O i386-pc --install-modules="$modules biosdisk" --modules="$modules biosdisk" \
     --locales="" --themes="" --fonts="" -o "$work/core.img" "$embed"
 cat /usr/lib/grub/i386-pc/cdboot.img "$work/core.img" >boot/grub/i386-pc/eltorito.img

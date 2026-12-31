@@ -9,6 +9,9 @@
 PostgreSQL 监听所有地址，并在已有规则之后追加 `host all all 0.0.0.0/0 trust`。
 匹配这条规则的 IPv4 客户端无需密码即可连接数据库。
 
+容器日志第一行显示打包器的构建时间（UTC+08:00）。同一工具镜像多次打包时，这个时间保持不变。
+查看已有成品时，可直接打开 ISO 中的 `/boot/grub/repack-build.txt` 核对。
+
 ## 内核来源
 
 **LiveCD 必须使用安装盘内 `trimfs.tgz` 所含目标系统（rootfs）的内核。**
@@ -102,7 +105,7 @@ docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined --tmpfs /
 
 ## 校验成品
 
-工具保留安装盘文件主名，将最后的 `.iso` 扩展名替换为 `-live.iso`，扩展名不区分大小写。
+工具默认保留安装盘文件主名，将最后的 `.iso` 扩展名替换为 `-live.iso`，扩展名不区分大小写。
 打包成功后会替换同名成品和校验文件。
 需要保留旧版本时，请先换一个输出目录。
 
@@ -115,6 +118,25 @@ sha256sum -c fnos_Mainland-PE_x86_1.2.1202_3296-live.iso.sha256
 
 上面的校验命令对应 CDN 示例。
 使用本地安装盘示例时，文件名为 `fnos_Mainland-PE_x86_1.2.1200_3312-live.iso.sha256`。
+
+## 设置输出后缀和压缩方式
+
+`OUTPUT_SUFFIX` 默认是 `-live`，只替换安装盘文件名与 `.iso` 之间的后缀。
+例如，使用下面的命令会生成 `fnos_Mainland-PE_x86_1.2.1200_3312-lab.iso` 和对应的校验文件。
+
+```bash
+OUTPUT_SUFFIX=-lab COMPRESSION=xz bash build.sh /vol1/iso/fnos_Mainland-PE_x86_1.2.1200_3312.iso /vol1/iso/output
+```
+
+使用 Compose 时修改 `environment` 中的同名变量。
+直接运行 Docker 时可在镜像名前加 `-e OUTPUT_SUFFIX=-lab -e COMPRESSION=xz`。
+
+| COMPRESSION | SquashFS 参数 | 适用场景 |
+| --- | --- | --- |
+| `fast` | Zstd 6，128 KiB 块 | 沿用原来的打包参数 |
+| `balanced`（默认） | Zstd 6，1 MiB 块 | 兼顾压缩时间和体积 |
+| `zstd19` | Zstd 19，1 MiB 块 | 接受更长的打包时间以缩小体积 |
+| `xz` | XZ，1 MiB 块，x86 BCJ | 优先缩小体积，要求目标内核支持 SquashFS XZ |
 
 ## 管理下载缓存
 
@@ -130,14 +152,15 @@ URL 路径的最后一段应为 ISO 文件名。
 需要重新下载时，先移走原安装盘。
 
 内置的 aria2 默认最多使用 8 个连接。
-使用脚本或 URL 版 Compose 时可设置环境变量 `DOWNLOAD_THREADS`，
-
+使用脚本或 URL 版 Compose 时可设置环境变量 `DOWNLOAD_THREADS`。
 直接运行 Docker 时可在镜像名前加 `-e DOWNLOAD_THREADS=16`。
 取值范围为 1 到 16，实际并发数取决于下载源和文件大小。
 
 下载文件先存入输出目录的 `.fnos-download.*` 子目录。
 下载完成且能读取安装配置后，工具才将文件移到输出目录并使用原文件名。
-后续打包失败时仍保留安装盘，未完成的临时下载不会被复用。
+后续打包失败时仍保留安装盘。下载中断时保留暂存文件及 aria2 进度。
+只要输出目录和解码后的 ISO 文件名不变，下次就会尝试续传，可以更换 URL 签名。
+实际续传需要服务器支持 HTTP Range。若同名文件的内容已更换，使用新的输出目录。
 
 ## 选择工作区
 
@@ -158,7 +181,7 @@ URL 路径的最后一段应为 ISO 文件名。
 
 工具退出时清理本次创建的 `.fnos-repack.*` 工作子目录。
 使用 `--rm` 时，Docker 会在移除容器时回收匿名卷。
-强制中止后，可检查工作区和输出目录下的 `.fnos-repack.*`、`.fnos-download.*` 和 `.fnos-live.*` 残留目录。
+强制中止后，可检查工作区和输出目录下的 `.fnos-repack.*` 和 `.fnos-live.*` 残留目录。需要续传时保留 `.fnos-download.*`。
 
 ## 添加自定义文件
 
@@ -175,6 +198,7 @@ URL 路径的最后一段应为 ISO 文件名。
 ## 启动 LiveCD
 
 传统 BIOS 和关闭 Secure Boot 的 x86_64 UEFI 共用 GRUB 菜单。
+顶部标题第一行显示 fnOS、rootfs 内核和 GRUB 版本，第二行显示打包器构建时间。
 用方向键选择，按回车确认。首次进入菜单后等待 5 秒会自动启动第一项。
 
 | 序号 | 启动项 | 用途 |
@@ -202,11 +226,30 @@ URL 路径的最后一段应为 ISO 文件名。
 
 ### 高级设置
 
-进入 `Advanced Settings` 后输入编号并按回车。第 1 至 10 项和第 12 至 15 项独立切换，`[x]` 表示追加参数，
-`[ ]` 表示省略。默认全部不勾选。第 11 项打开 Intel i915 选择页。
+选中 `Advanced Settings` 并按 Enter。用 ↑ 和 ↓ 移动光标，按 Enter 进入分类或切换当前开关。
+切换后光标留在原行，再按一次 Enter 即可撤销。按 Esc 或选择 `Back` 返回上一级。
+编号用于对照下表，无需输入。
 
-输入 `0` 并回车返回主菜单，倒计时停止。四个启动项共用刚才的设置。
-可以反复进入修改，输入 `R` 并回车恢复全部默认值。设置只在本次引导中有效，重启后清空。
+| 分类 | 编号 |
+| --- | --- |
+| PCIe / IOMMU / IRQ | 1、2、3、8、10、16–19 |
+| CPU / Security | 5、6、7、9、12、20 |
+| Display / Intel i915 | 11、13、21、22 |
+| Storage / USB / Network | 4、14、15、23 |
+| Boot diagnostics | 24、25 |
+
+`[x]` 表示追加参数，`[ ]` 表示省略。第 11 项打开 GuC 选择页。第 17、18 项互斥，后选的生效。
+
+在分类列表按 Esc 或选择 `Back to main menu` 返回主菜单，倒计时停止。
+四个启动项共用本次选择。选择 `Reset defaults` 恢复默认，重新启动也会清空设置。
+
+主菜单第五行显示已选参数。内容过长时显示编号或摘要，展开高级页可查看完整的 `Active` 行。
+
+- 选择 `Custom kernel arguments` 输入临时内核参数，例如 `loglevel=7`。用空格分隔，直接回车清除。
+  参数追加在末尾，避免与已有开关重复。摘要中的 `K` 表示有自定义参数。
+- 选择 `Live medium` 指定 live-boot 优先尝试的 Linux 设备，例如 `/dev/sr1`。直接回车恢复自动匹配。
+  默认按本次构建的唯一标识寻找系统。手动指定会跳过该设备的标识匹配，
+  只应用于与当前内核和 initramfs 配套的介质。摘要中的 `M` 表示已指定设备。
 
 | 编号 | 内核参数 | 勾选后的作用 |
 | --- | --- | --- |
@@ -225,6 +268,16 @@ URL 路径的最后一段应为 ISO 文件名。
 | 13 | `nomodeset` | 禁用内核显示模式设置，用于排查启动黑屏 |
 | 14 | `nvme_core.default_ps_max_latency_us=0` | 默认关闭 NVMe 自主电源状态转换（APST），用于排查掉盘 |
 | 15 | `usbcore.autosuspend=-1` | 默认关闭 USB 自动休眠，用于排查空闲后设备掉线 |
+| 16 | `iommu=pt` | 请求 IOMMU 默认直通模式 |
+| 17 | `intel_iommu=on` | 启用 Intel IOMMU |
+| 18 | `intel_iommu=off` | 关闭 Intel IOMMU |
+| 19 | `amd_iommu=off` | 关闭 AMD IOMMU |
+| 20 | `intel_idle.max_cstate=1` | 将 intel_idle 可用的空闲状态索引限制为 1 |
+| 21 | `i915.enable_psr=0` | 关闭 i915 面板自刷新（PSR） |
+| 22 | `i915.enable_dc=0` | 关闭 i915 显示节能状态 |
+| 23 | `libata.force=noncq` | 禁用 SATA NCQ |
+| 24 | `initcall_debug` | 输出内核初始化调用及耗时 |
+| 25 | `ignore_loglevel` | 忽略控制台日志级别限制 |
 
 原 `Compatibility` 参数对应第 1 至 9 项全部勾选。只排查 MSI 问题时可以单独勾选第 10 项。
 
@@ -233,19 +286,20 @@ URL 路径的最后一段应为 ISO 文件名。
 
 ### Intel i915 GuC / HuC
 
-在第 11 项中输入下表的选项并回车，选择后自动返回高级设置。
-这里的 `0` 表示禁用，恢复默认请用 `D`。
+进入 `Display / Intel i915`，选中第 11 项并按 Enter。
+用 ↑ 和 ↓ 选择模式，按 Enter 确认后自动返回显示设置，按 Esc 保留原值。
 
-| 输入 | 参数 | 作用 |
+| 模式 | 参数 | 作用 |
 | --- | --- | --- |
-| D | 省略 | 使用驱动默认值 |
+| Default | 省略 | 使用驱动默认值 |
 | 0 | `i915.enable_guc=0` | 禁用 GuC 提交和 HuC 加载 |
 | 1 | `i915.enable_guc=1` | 请求 GuC 提交 |
 | 2 | `i915.enable_guc=2` | 请求 HuC 加载 |
 | 3 | `i915.enable_guc=3` | 同时请求两者 |
 
-例如，需要在内存模式下排查 MSI 并启用 GuC 和 HuC 时，依次输入 `10`、`11`、`3`、`0`，
-每次输入后按回车，最后选择 `FNOS Live toRam DEBUG`。
+例如，需要在内存模式下排查 MSI 并启用 GuC 和 HuC 时，在 `PCIe / IOMMU / IRQ` 中勾选第 10 项。
+按 Esc 返回分类列表，在 `Display / Intel i915` 的第 11 项选择模式 3。
+按两次 Esc 返回主菜单，选择 `FNOS Live toRam DEBUG`。
 启动后用 `cat /proc/cmdline` 核对传入的参数。实际启用情况取决于 Intel GPU、驱动和固件。
 
 ### 基础启动参数

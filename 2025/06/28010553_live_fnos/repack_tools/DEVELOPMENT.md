@@ -8,9 +8,13 @@
 使用默认匿名卷时，去掉 `WORKSPACE=tmpfs`。
 
 ```bash
-docker build -t fnos-live:local .
+docker build --build-arg REPACK_BUILD_EPOCH="$(date +%s)" -t fnos-live:local .
 WORKSPACE=tmpfs REPACK_IMAGE=fnos-live:local bash build.sh /mnt/d/BaiduYunDownload/fnos_Mainland-PE_x86_1.2.1200_3312.iso ./_work/output
 ```
+
+构建时传入当前 Unix 时间戳，确保即使源码没有变化，发布镜像也会刷新打包器构建时间。
+省略 `REPACK_BUILD_EPOCH` 时，Docker 使用该层首次构建的时间，命中缓存会沿用旧值。
+容器启动和封装 ISO 均读取镜像内的 `/tools/repack-build.txt`，统一使用 UTC+08:00。
 
 ## 内核来源与验收
 
@@ -52,12 +56,35 @@ WORKSPACE=tmpfs REPACK_IMAGE=fnos-live:local bash build.sh /mnt/d/BaiduYunDownlo
 BIOS 使用 `cdboot.img` 和独立核心生成 El Torito 引导镜像，使用 `boot_hybrid.img` 支持写盘引导。
 UEFI 从追加的 FAT 分区加载 `EFI/BOOT/BOOTX64.EFI`。
 
-两套引导器都通过 `grub-embed.cfg` 搜索 Live 介质，进入同一份 `boot/grub/grub.cfg`。
-高级设置使用 `source` 执行 `advanced.cfg`，在主菜单环境中保留选择。
-每次刷新按编号重建附加参数，GuC 单独保存，启动时合并。不写入 `grubenv`。
+每次封装生成一个 UUID。两套引导器按 `.disk/fnos-<UUID>` 定位介质并读取 `boot/grub/grub.cfg`。
+内核版本取自准备阶段配对的 rootfs 内核。live-boot 将 initramfs 里的 `conf/uuid.conf`
+与介质上的 `.disk/live-uuid` 匹配。追加的 newc 归档需从 4 字节边界开始。
+`Live medium` 通过 `live-media=` 优先指定设备，允许绕过自动匹配。
 
+构建工具镜像时，独立的 GCC 构建阶段将 [fnselect.c](templates/fnselect.c) 编译为两套 `fnselect.mod`。
+封装时将模块放入 `boot/grub/i386-pc` 和 `boot/grub/x86_64-efi`。
+`iso.sh` 用 `msgfmt` 生成只替换 GRUB 文本菜单标题的 `fnos.mo`，在系统和内核版本下方显示打包器构建时间。
+
+进入高级设置时按当前平台加载模块。`fnselect` 逐键读取方向键、Enter 和 Esc，
+按页面记录光标位置，通过 `fn_choice` 返回所选项。仅设备路径和自定义参数使用 `read`。
+高级设置使用 `source` 执行 `advanced.cfg`，在主菜单环境中保留选择。
+每次刷新按编号重建附加参数，GuC、设备和手动参数单独保存。
+返回时如有变化，重新读取主菜单以更新第五项的摘要。不写入 `grubenv`。
+
+升级 GRUB 时检查模块调用约定、按键常量和菜单标题原文。
 调整交互命令时同步检查 BIOS 精简模块列表。语法检查不能发现运行时缺失的模块，
 需在两种固件下实际进入高级设置并核对内核命令行。
+
+## 压缩对照
+
+在同一份 1.2.1200_3312 LiveCD 文件树上使用 10 个压缩线程，保留所有文件。
+时间只统计 SquashFS 压缩阶段。原 128 KiB 块样本大小为 2,718,384,128 字节。
+
+| 档位 | SquashFS 字节数 | 压缩耗时 |
+| --- | ---: | ---: |
+| balanced | 2,578,677,760 | 17 秒 |
+| zstd19 | 2,369,212,416 | 202 秒 |
+| xz | 2,152,800,256 | 389 秒 |
 
 ## 已知问题
 

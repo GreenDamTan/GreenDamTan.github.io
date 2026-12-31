@@ -12,6 +12,11 @@ done
 [[ ${#kernels[@]} == 1 ]] || { echo "无法唯一配对内核和模块：${kernels[*]}"; exit 1; }
 kernel=${kernels[0]}
 echo "目标内核 $kernel"
+printf '%s\n' "$kernel" >"$work/kernel"
+if [[ ${COMPRESSION:-balanced} == xz ]]; then
+    grep -qx CONFIG_SQUASHFS_XZ=y "boot/config-$kernel" ||
+        { echo '目标内核不支持 SquashFS XZ，请选择 Zstd'; exit 1; }
+fi
 mkdir -p dev run proc sys tmp var/tmp etc/live/boot
 chmod 1777 tmp var/tmp
 # 安装模板没有日志目录，避免 nmbd 抢在 smbd 创建目录之前启动。

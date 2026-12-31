@@ -2,3 +2,4 @@
 !Dockerfile
 !scripts/*.sh
 !templates/*.cfg
+!templates/fnselect.c
