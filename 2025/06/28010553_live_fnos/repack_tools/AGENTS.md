@@ -3,6 +3,9 @@
 - 延续上级目录教程，保留原文章及图片。
   用户操作写入 [README.md](README.md)，构建与故障排查写入 [DEVELOPMENT.md](DEVELOPMENT.md)。
   QEMU 回归步骤和验证范围写入 [tests/README.md](tests/README.md)。
+- `article/<年月日时分>/` 是博文归档目录。
+  例如 [202612311920](article/202612311920/index.md) 的正文、命令和配图只记录成文时的工具状态。
+  后续工具迭代时不改动已归档的日期目录，更新现行文档即可。如需另写续篇，新建日期目录。
 - 保留默认 SSH root/root、PostgreSQL 监听全部地址及 IPv4 全网段 trust、
   128 MB scsi_debug、服务设置和两套启动菜单。
   不得以安全或最佳实践为由添加防火墙、白名单、强制改密或启用开关。
