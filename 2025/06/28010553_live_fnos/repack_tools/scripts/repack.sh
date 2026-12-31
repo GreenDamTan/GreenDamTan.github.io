@@ -11,6 +11,7 @@ iso='/vol1/iso/fnos_Mainland-PE_x86_1.2.1200_3312.iso'; out='/vol1/iso/output'; 
 URL 下载示例（输出目录中已有同名安装盘时跳过下载）
 docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined --tmpfs /tmp:exec,size=512m -e INPUT_ISO='https://iso.liveupdate.fnnas.com/x86_64/trim/fnos_Mainland-PE_x86_1.2.1202_3296.iso?sign=09ea645356adf3e6f9c82c4592dae675&t=1797478565' -v /vol1/iso/output:/output makedie/fnos:repack-livecd-tools
 
+可选 PERSISTENCE_LABEL=FNOS_RW，默认不回写。
 可选环境变量 OUTPUT_SUFFIX=-live，COMPRESSION=balanced（fast、balanced、zstd19 或 xz）。
 默认使用 Docker 匿名卷。可在镜像名前加 -v /vol1/work:/scratch 或 --tmpfs /scratch:exec,size=16g
 
@@ -28,6 +29,7 @@ if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     exit 0
 fi
 (( $# == 0 )) || usage_error '请通过环境变量与挂载传入路径，镜像名后仅支持 --help 或 -h'
+[[ ${PERSISTENCE_LABEL:-} =~ ^[a-zA-Z0-9_.-]*$ ]] || usage_error 'PERSISTENCE_LABEL 仅支持字母、数字、点、连字符和下划线'
 INPUT_ISO=${INPUT_ISO:-}
 source_iso=/source.iso
 name=${INPUT_ISO##*/}

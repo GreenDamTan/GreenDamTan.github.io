@@ -55,13 +55,100 @@ static int select_row(void *cmd, int argc, char **argv)
     }
 }
 
+// Debian bookworm GRUB 2.06, including its additional filesystem callback.
+// Keep offsets in step with probe.mod for both target architectures.
+struct filesystem {
+    void *next, *prev;
+    const char *name;
+    void *operations[5];
+    int (*label)(void *, char **);
+};
+extern void *grub_device_open(const char *);
+extern int grub_device_close(void *);
+extern int grub_device_iterate(int (*)(const char *, void *), void *);
+extern struct filesystem *grub_fs_probe(void *);
+extern void grub_free(void *);
+extern int grub_errno;
+extern char *grub_strchr(const char *, int);
+extern void *grub_fs_autoload_hook;
+static void *probe_command;
+
+struct lookup { const char *label; int count; };
+
+static int match_label(const char *device, void *data)
+{
+    struct lookup *lookup = data;
+    if (!grub_strchr(device, ','))
+        return 0;
+    void *dev = grub_device_open(device);
+    if (dev) {
+        struct filesystem *fs = grub_fs_probe(dev);
+        char *label = 0;
+        if (fs && fs->label && !fs->label(dev, &label) && label) {
+            if (!grub_strcmp(label, lookup->label)) {
+                lookup->count++;
+                grub_env_set("fn_device", device);
+                grub_env_set("fn_fs", fs->name);
+            }
+            grub_free(label);
+        }
+        grub_device_close(dev);
+    }
+    grub_errno = 0;
+    return lookup->count > 1;
+}
+
+static int find_label(void *cmd, int argc, char **argv)
+{
+    (void)cmd;
+    if (argc != 1)
+        return 1;
+    struct lookup lookup = {argv[0], 0};
+    void *saved = grub_fs_autoload_hook;
+    grub_fs_autoload_hook = 0;
+    grub_device_iterate(match_label, &lookup);
+    grub_fs_autoload_hook = saved;
+    grub_errno = 0;
+    return grub_env_set("fn_matches", lookup.count == 1 ? "one" :
+                        lookup.count ? "duplicate" : "missing");
+}
+
+// Ventoy normal mode wraps the ISO initramfs in a newc archive.
+// Inspect the actual boot file, not the presence of another Ventoy disk.
+extern void *grub_file_open(const char *, int);
+extern __PTRDIFF_TYPE__ grub_file_read(void *, void *, __SIZE_TYPE__);
+extern int grub_file_close(void *);
+static void *ventoy_command;
+
+static int ventoy_initrd(void *cmd, int argc, char **argv)
+{
+    (void)cmd;
+    if (argc != 1)
+        return 1;
+    void *file = grub_file_open(argv[0], 0x20000); // GRUB_FILE_TYPE_NO_DECOMPRESS
+    if (!file)
+        return 1;
+    static const char marker[] = "ventoy/init_chain";
+    char buf[2048];
+    int n = grub_file_read(file, buf, sizeof(buf));
+    grub_file_close(file);
+    for (int i = 0; i + (int)sizeof(marker) <= n; i++)
+        if (buf[i] == 'v' && !grub_strcmp(buf + i, marker))
+            return 0;
+    return 1;
+}
+
 void grub_mod_init(void *module)
 {
     (void)module;
+    ventoy_command = grub_register_command_prio("fnventoy", ventoy_initrd, 0, "Detect the Ventoy initrd wrapper.", 0);
+    probe_command = grub_register_command_prio("fnlabel", find_label, 0, "Find an exact filesystem label.", 0);
     command = grub_register_command_prio(name, select_row, 0, "Select an fnOS boot option.", 0);
 }
 
 void grub_mod_fini(void)
 {
+    grub_unregister_command(ventoy_command);
+    grub_unregister_command(probe_command);
     grub_unregister_command(command);
 }

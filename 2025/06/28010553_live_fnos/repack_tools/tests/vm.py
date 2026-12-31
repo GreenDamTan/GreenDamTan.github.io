@@ -56,6 +56,19 @@ def start(opts):
         args += ["-machine", "q35", "-drive",
                  f"if=pflash,format=raw,readonly=on,file={share / 'edk2-x86_64-code.fd'}",
                  "-drive", "if=pflash,format=raw,file=vars.fd"]
+    if getattr(opts, "online_update", False):
+        net = args.index("-netdev") + 1
+        args[net] = args[net].replace("restrict=on,", "")
+    if getattr(opts, "ventoy", False):
+        idx = args.index("order=d")
+        args[idx:idx+3] = ["order=c", "-device", "qemu-xhci", "-drive",
+                           f"if=none,file={iso},format=raw,id=usb",
+                           "-device", "usb-storage,drive=usb,bootindex=1"]
+    for image in getattr(opts, "persistence_disk", []):
+        path = Path(image).resolve()
+        if not path.is_file() or path.suffix not in (".raw", ".qcow2"):
+            raise ValueError(f"请选择测试用的 .raw 或 .qcow2 分区盘镜像 {path}")
+        args += ["-drive", f"file={path},if=virtio,format={path.suffix[1:]}"]
     if opts.disk:
         if not (work / "data.qcow2").exists():
             subprocess.run([qemu / "qemu-img.exe", "create", "-f", "qcow2",
@@ -75,6 +88,10 @@ if __name__ == "__main__":
     parser.add_argument("iso", nargs="?")
     parser.add_argument("--uefi", action="store_true")
     parser.add_argument("--disk", action="store_true")
+    parser.add_argument("--persistence-disk", action="append", default=[],
+                        help="带文件系统卷标的测试盘，可重复指定")
+    parser.add_argument("--ventoy", action="store_true", help="将输入当作可写的 Ventoy USB 测试盘镜像")
+    parser.add_argument("--online-update", action="store_true", help="允许测试机通过 QEMU 用户网络联网更新")
     parser.add_argument("--accel", choices=["whpx", "tcg"], default="tcg")
     parser.add_argument("--monitor")
     options = parser.parse_args()

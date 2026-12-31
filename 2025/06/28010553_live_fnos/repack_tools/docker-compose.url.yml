@@ -5,6 +5,7 @@ services:
     environment:
       INPUT_ISO: "${INPUT_ISO:-https://iso.liveupdate.fnnas.com/x86_64/trim/fnos_Mainland-PE_x86_1.2.1202_3296.iso?sign=09ea645356adf3e6f9c82c4592dae675&t=1797478565}"
       DOWNLOAD_THREADS: "${DOWNLOAD_THREADS:-8}"
+      PERSISTENCE_LABEL: "${PERSISTENCE_LABEL:-}"
       OUTPUT_SUFFIX: "${OUTPUT_SUFFIX:--live}"
       COMPRESSION: "${COMPRESSION:-balanced}"
     volumes:

@@ -4,6 +4,7 @@ services:
     # 在 WebUI 中只需改以下两个绝对路径
     environment:
       INPUT_ISO: &iso "${INPUT_ISO:-/vol1/iso/fnos_Mainland-PE_x86_1.2.1200_3312.iso}"
+      PERSISTENCE_LABEL: "${PERSISTENCE_LABEL:-}"
       OUTPUT_SUFFIX: "${OUTPUT_SUFFIX:--live}"
       COMPRESSION: "${COMPRESSION:-balanced}"
     volumes:

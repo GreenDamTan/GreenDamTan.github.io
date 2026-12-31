@@ -15,6 +15,11 @@
 - LiveCD 内核必须取自 `trimfs.tgz` 解包后的 rootfs。
   禁止使用安装器内核或宿主机内核。无法唯一配对时停止构建。
   适配新版本时比对成品 `/live/vmlinuz` 与 rootfs 中的 `/boot/vmlinuz-<版本>`。
+- 回写默认关闭，同一文件系统 LABEL 跨 ISO 复用一套 `fnos-live/`，不筛选或清洗上层文件。
+  保留官方更新写出的 `boot/`、模块及索引原件。Live 适配只对独立副本执行，
+  构建资源与系统的 initramfs hooks 分离。校验通过后才能切换 `live-boot/` 中的记录。
+  版本升级验收必须从飞牛 Web 在线检查、下载、安装并重启到新内核。单测不能代替升级。
+  升级前后测试盘和所有依赖的基础盘放在 `_work/persistence/`，勿当作临时文件清理。
 - 本机 C 盘小，Debian12 WSL 和 Docker 数据目录均占用 C 盘。
   工作区固定为此目录下 D 盘的 `_work/`。
   ISO 只读挂入，本机完整打包用 `WORKSPACE=tmpfs`，发布镜像默认用 Docker 匿名卷，

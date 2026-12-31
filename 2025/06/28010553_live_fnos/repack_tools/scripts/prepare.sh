@@ -24,29 +24,23 @@ mkdir -p var/log var/cache/samba
 [[ -d var/log/samba ]] || mkdir -m 0740 var/log/samba
 if [[ -d /tools/overlay ]]; then cp -a /tools/overlay/. .; fi
 
-# 展开 live-boot 文件，避免安装脚本触发其他内核的更新。
-mkdir -p $work/live
-for deb in /live-debs/*.deb; do dpkg-deb -x "$deb" $work/live; done
-cp $work/live/bin/live-boot bin/
-cp -a $work/live/lib/live lib/
-cp -a $work/live/usr/share/initramfs-tools/. usr/share/initramfs-tools/
+# 只供独立 Live 构建程序读取，不将 hooks 安装到系统的 initramfs-tools 中。
+assets=/usr/local/lib/fnos-live
+mkdir -p ".$assets/debs" etc/initramfs/post-update.d
+chmod 755 ".$assets" ".$assets/debs" etc/initramfs/post-update.d
+for deb in /live-debs/*.deb; do dpkg-deb -x "$deb" ".$assets/debs"; done
+install -m755 /tools/scripts/{live-initrd,live-hook,persistence,publish-kernel}.sh ".$assets/"
+ln -s "$assets/publish-kernel.sh" etc/initramfs/post-update.d/fnos-live
+tar --numeric-owner --acls --xattrs -cpf ".$assets/boot.tar" -C boot .
+mkdir -p "$work/iso/live"
 mount --bind /dev dev
 mount -t proc proc proc
 mount --bind /sys sys
 chroot . /bin/bash -s -- "$kernel" </tools/scripts/rootfs.sh
+FNOS_IN_CHROOT=1 chroot . /bin/bash "$assets/live-initrd.sh" "$kernel" /tmp/initrd.live
+mv tmp/initrd.live "$work/iso/live/initrd.img"
 # UEFI 构建机上 mdadm 的 initramfs 钩子可能在 sys 下挂载 efivarfs。
 umount -R "$root/sys"
 umount proc dev
 
-mkdir -p $work/iso/live
-cp "boot/vmlinuz-$kernel" $work/iso/live/vmlinuz
-mv boot/initrd.live $work/iso/live/initrd.img
-lsinitramfs $work/iso/live/initrd.img >$work/contents
-for path in scripts/live bin/live-boot lib/live/boot/9990-main.sh; do
-    grep -Eq "^(usr/)?$path$" $work/contents || { echo "initramfs 缺少 $path"; exit 1; }
-done
-for module in loop squashfs overlay isofs sr_mod sd_mod ahci ata_piix usb-storage virtio_blk; do
-    grep -F "/modules/$kernel/" $work/contents | grep -E "/$module\.ko(\..*)?$" >/dev/null ||
-        { echo "initramfs 缺少 $module"; exit 1; }
-done
-echo 'initramfs 检查通过'
+cp "boot/vmlinuz-$kernel" "$work/iso/live/vmlinuz"

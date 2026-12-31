@@ -75,6 +75,60 @@ UEFI 从追加的 FAT 分区加载 `EFI/BOOT/BOOTX64.EFI`。
 调整交互命令时同步检查 BIOS 精简模块列表。语法检查不能发现运行时缺失的模块，
 需在两种固件下实际进入高级设置并核对内核命令行。
 
+## 回写和系统更新
+
+`PERSISTENCE_LABEL` 只写入 GRUB，打包机无需挂载目标盘。
+`fnselect.mod` 的 `fnlabel` 枚举分区，精确匹配文件系统卷标。
+文件系统回调布局对应 Debian bookworm 的 GRUB 2.06，换 GRUB 时需核对两种架构的 `probe.mod`。
+GRUB 把 ext4 显示为 `ext2`。Linux 再用 `blkid -p` 读取每个分区，检查实际类型和唯一性。
+
+`live-hook.sh` 在 live-boot 复制完文件后插入回写调用。
+`persistence.sh` 先挂载到 `/run/live/fnos`，检查目录、写入和扩展属性，再建立 OverlayFS。
+首次启动从 rootfs 的 `boot.tar` 初始化 `fnos-live/boot`，以后直接挂载该目录。
+不把 ISO 版本或介质 UUID 当作回写目录名。
+
+官方升级需要把 `/usr/trim` 移到 `/usr/trim.old`，因此回写时启用 `redirect_dir=on`。
+关闭后实测预更新成功，安装 trim 时重命名失败。
+换 ISO 会改变下层，旧上层的重定向、删除记录和文件可能与新下层冲突。
+做版本对比前请保留原盘，并固定使用同一份 ISO。
+
+### 保护原始文件
+
+- `prepare.sh` 将 live-boot 的 deb 解到 `/usr/local/lib/fnos-live/debs/`，
+  不向系统的 `/usr/share/initramfs-tools` 安装 Live 钩子。
+- `live-initrd.sh` 在独立挂载命名空间使用模块副本、临时 `/boot` 和临时配置。
+  `depmod` 和 `mkinitramfs` 的输出均与系统原件分开。
+- `/etc/initramfs/post-update.d/fnos-live` 在系统生成 initramfs 后调用 `publish-kernel.sh`。
+  只在回写启动时工作，使用调用方传入的内核版本。新版本号的数字可能更小。
+- 在 `fnos-live/live-boot/` 内加锁，检查原件的 SHA256、内核副本、initramfs 组件和模块，
+  再写入带独立代次的成对文件。保留旧文件，用同目录重命名切换 `current.cfg`。
+  `previous.cfg` 记录上一次发布的代次。两个文件都是 GRUB 环境块。
+- GRUB 只读取 `fn_generation`。加载回写盘副本时追加当前 ISO 的 `/live/medium.cpio`，
+  使 live-boot 继续按本次介质的 UUID 查找 SquashFS。
+  ISO 内核分支要保留字面量 `initrd /live/initrd.img`，Ventoy 需要从配置里找到它。
+
+### Ventoy 普通模式
+
+`fnventoy` 读取 ISO 中 initramfs 的前 2 KiB，检查 Ventoy 引导程序的 `ventoy/init_chain`。
+检测对象是正在启动的介质，插着其他 Ventoy U 盘不会触发这条路径。
+
+Ventoy 1.1.12 把 ISO 的 initramfs 包装成 `initrd001`。
+从回写盘启动时，GRUB 保留映射 ISO 所需的 Ventoy 文件，再依次拼接介质标记、
+`<代次>-ventoy.hdr` 和回写盘的 Live initramfs。
+这个 120 字节的 newc 文件头记录副本大小和文件名，让内核解包时用这份副本替换 `initrd001`。
+不要改用 GRUB 2.06 的 `newc:` 参数。实测它生成的文件名缺少末尾的空字符，
+内核报告 `initramfs name without nulterm`，随后可能继续使用 ISO 里的旧文件。
+
+在回写盘上核对当前副本时执行以下命令。原件清单记录生成副本时的内容，
+后续系统更新可能重新生成原件。
+
+```bash
+cd /run/live/fnos/fnos-live/live-boot
+generation=$(grub-editenv current.cfg list | sed -n 's/^fn_generation=//p')
+sha256sum -c "$generation-fnos-live.sha256"
+sha256sum -c "$generation-originals.sha256"
+```
+
 ## 压缩对照
 
 在同一份 1.2.1200_3312 LiveCD 文件树上使用 10 个压缩线程，保留所有文件。

@@ -214,7 +214,7 @@ URL 路径的最后一段应为 ISO 文件名。
 
 从控制台查看 DHCP 分配的地址，在浏览器中访问 `http://设备地址:5666/`。
 
-重启后，Live 系统根目录中的更改会丢失，128 MB 的 GreenDamTan 内存盘也会重新创建。
+默认把根目录的更改写入内存，重启后丢失。128 MB 的 GreenDamTan 内存盘每次启动都会重新创建。
 
 **对其他硬盘进行的格式化、建池和文件写入会保留。**
 
@@ -223,6 +223,50 @@ URL 路径的最后一段应为 ISO 文件名。
 使用 `toRam` 时，运行 `findmnt /run/live/medium` 确认文件系统为 `tmpfs`。
 飞牛还可能将光盘挂载到 `/mnt/trim/ext/`。
 移除光盘前，请在飞牛中检查外接设备占用并正常弹出。
+
+### 把改动写回分区
+
+准备一个已有的 ext4、Btrfs 或 XFS 分区，给文件系统设置唯一卷标，例如 `FNOS_RW`。
+可以用 Ventoy U 盘上另分的分区，也可以用另一块硬盘上的分区。
+用 `lsblk -o NAME,FSTYPE,LABEL,PARTLABEL` 查看，填写 `LABEL` 这一列，区分大小写。
+卷标可以包含英文字母、数字、点、连字符和下划线。
+
+打包时可以预填卷标。
+
+```bash
+PERSISTENCE_LABEL=FNOS_RW bash build.sh "/vol1/iso/fnos.iso" "/vol1/iso/output"
+```
+
+直接运行 Docker 时加 `-e PERSISTENCE_LABEL=FNOS_RW`。
+用 Compose 或飞牛 Docker 项目时，把环境变量 `PERSISTENCE_LABEL` 填成相同的值。
+留空时，仍然可以在启动时指定。
+
+1. 打开 `Advanced Settings` → `Persistence` → `Set filesystem LABEL`，输入卷标并按 Enter。
+2. 查看页面底部的分区和内核。按 Esc 返回主菜单，选择任意启动项。
+3. 进入系统后用 `findmnt -no OPTIONS /` 检查 `upperdir` 指向 `/run/live/fnos/fnos-live/rw`。
+   用 `findmnt /boot` 确认启动文件也在回写分区上。
+
+只想临时用内存时选 `Disable persistence`。下次开机恢复打包时的预设。
+找不到分区或有重名时，可以重试或选 `Continue without persistence`。
+Linux 挂载失败时按提示输入 `R` 重试或 `M` 使用内存，按 Enter 确认。
+如果已经加载了回写盘里的内核，挂载失败后按 `M` 会重启。
+重新进入高级设置，选 `Disable persistence`，再从 ISO 内核启动。
+
+使用同一块 U 盘回写时，即使选了 toRam 也要保留 U 盘。
+
+同一个卷标只用一套 `fnos-live/`。换 ISO 后，原来的文件和删除记录继续覆盖新镜像里的内容。
+实测换用 1.2.1202 ISO 后，能读回 1.2.1200 的数据，内核日志也出现了 `invalid origin`。
+做版本对比时请保留原 ISO 和对应的回写分区副本。
+
+查看系统改动时，根目录的改动在 `rw/`，原始内核和 initramfs 在 `boot/`。
+`work/` 由 OverlayFS 管理，`live-boot/` 存放单独生成的 Live 启动副本。
+
+`Boot kernel` 默认选 `Auto`。有可用的 Live 副本时优先用它，否则使用 ISO 内核。
+临时选择 `ISO kernel` 只切换内核和 initramfs，仍然使用指定的回写层。
+
+从飞牛 Web 升级时，先备份整个回写分区。安装盘 `1.2.1200_3312` 升级到 `1.2.1202` 时，
+实测官方更新缺少新内核包，系统文件已经更新，内核仍是旧版。
+[测试记录](tests/README.md#回写与升级测试)里列出了当时的包名和检查方法。
 
 ### 高级设置
 

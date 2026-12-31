@@ -97,6 +97,91 @@ python tests/vm.py --monitor "info block"
 python tests/vm.py --monitor "quit"
 ```
 
+## 回写与升级测试
+
+把虚拟磁盘、安装盘和输出放到 `_work/persistence/`。
+下面的命令假定 `ext4.raw` 已经分区，第一分区是卷标为 `FNOS_RW` 的 ext4 文件系统。
+同样准备 Btrfs、XFS 测试盘，每次只接一块，重名测试时接两块。
+
+```powershell
+$iso = "_work/persistence/fnos_Mainland-PE_x86_1.2.1200_3312-live.iso"
+python tests/vm.py $iso --persistence-disk _work/persistence/ext4.raw
+python tests/vm.py $iso --uefi --persistence-disk _work/persistence/btrfs.raw
+python tests/vm.py $iso --persistence-disk _work/persistence/xfs.raw
+python tests/vm.py _work/persistence/v.img --ventoy
+```
+
+每条启动命令单独运行，关机后再启动下一台。Ventoy 测试盘是可写的整盘镜像，
+第一分区放 ISO，第三分区做回写。不要把主机物理盘传给 QEMU。
+
+1. 留空卷标，检查根的 `upperdir` 在内存。指定卷标后检查 `findmnt /` 和 `findmnt /boot`。
+   写入测试文件，正常关机，再从同一块盘启动，检查文件内容。
+2. 指定不存在的卷标、接入两块同名分区，分别测试重试和仅本次内存启动。
+   测试挂载失败时可在临时分区上将 `fnos-live` 建成同名普通文件。
+3. 在独立测试盘上调用 `/etc/initramfs/post-update.d/fnos-live "$(uname -r)"`，
+   核对生成前后 `/boot` 和模块索引的 SHA256。重启时检查 `/proc/cmdline` 中
+   `BOOT_IMAGE` 指向 `live-boot/`。再测试临时选用 ISO 内核。
+4. 实际升级时先初始化并正常关机，冻结原盘。创建一个以该盘为 backing file 的 qcow2，
+   给启动命令加 `--online-update`，在飞牛 Web 的“更新和还原”中检查并安装。
+   该参数只放开测试机的 QEMU 用户网络出站，端口仍绑定本机回环。
+5. 检查 `journalctl -b -t trim-update`、`/var/log/dpkg.error.log`、`/boot` 和 `live-boot/`。
+   完成后核对 Web 版本、`uname -r`、模块目录、服务、测试文件以及原件清单。
+   仅看到新版版本号或同一内核的 Live 副本不能算跨内核成功。
+
+### 重复生成 Live 副本
+
+在打包工具目录下运行以下命令。脚本在临时容器中解开 Live ISO，生成两套副本，
+再故意移走临时系统里的 Live 钩子，让第三次构建失败。
+检查当前记录、上一套记录和官方原件。退出容器时丢弃临时文件。
+
+```bash
+iso="$PWD/_work/persistence/fnos_Mainland-PE_x86_1.2.1202_3296-live.iso"
+docker run --rm --network none --cap-add SYS_ADMIN \
+    --security-opt apparmor=unconfined --tmpfs /scratch:exec,size=16g \
+    -v "$iso:/live.iso:ro" -v "$PWD/tests:/tests:ro" \
+    --entrypoint bash "${REPACK_IMAGE:-makedie/fnos:repack-livecd-tools}" /tests/check-publication.sh
+```
+
+### 2026-12-31 回写实测
+
+- Windows QEMU TCG，BIOS + ext4、UEFI + Btrfs、BIOS + XFS 均挂载并在重启后读回测试文件。
+  BIOS 缺盘和 UEFI 两个分区同名均停在选择页。
+- Ventoy 1.1.12 普通模式，BIOS 从 `/dev/mapper/ventoy` 读 ISO，在同盘 `/dev/sda3` 写入。
+  使用 ISO 内核，换 UEFI 读回原文件。
+  另一次用最终 ISO 在 BIOS 下从 Btrfs 加载回写副本。串口同时显示
+  `/dev/mapper/ventoy` 和该副本独有的挂载参数，证明启动时使用了配套的 initramfs。
+- 重新打包后，GRUB 手填卷标能读回 XFS 旧数据。UEFI 留空卷标时，即使接着有回写数据的盘也使用内存。
+  `toRam DEBUG` 临时选 ISO 内核后，介质为 tmpfs，Btrfs 回写照常挂载。
+  用同名普通文件阻止回写目录创建，按 R 重试后仍报错，按 M 进入内存系统。
+- Btrfs 单独验证了副本构建和 UEFI Auto 启动。原始启动文件和模块索引校验一致。
+  对最终 ISO 解出的系统在 Docker tmpfs 中连续生成两套启动副本，核对当前及上一代内容。
+  再在临时副本里移走 Live 钩子，确认生成失败后两份记录均未变化。
+  对照生成前的 SHA256 清单，1.2.1200 的 3867 个文件和 1.2.1202 的 3869 个文件均一致。
+- 用已初始化的 1.2.1200 回写盘创建 `swap-1202.qcow2`，保持卷标不变。
+  使用 1.2.1202 ISO 从 UEFI 启动，实际内核和模块为 `6.18.18.c1274-trim`。
+  原有主机名、测试文件和 Web 登录有效，SSH、PostgreSQL、trim_nginx 正常运行。
+  `/boot` 四份原件哈希仍与 1.2.1200 相同。未安装更新包。
+  串口记录了 OverlayFS 的 `invalid origin`，涉及 PostgreSQL 和飞牛的配置文件。
+  nut-server 启动失败。未清洗回写层或重建用户数据。
+- 从 `swap-1202.qcow2` 再派生 `swap-web.qcow2`，用 BIOS 重启后进入 Web 检查更新。
+  页面显示 1.2.1202 已是最新版本。通过 Web 安装了 12 月安全与稳定更新，
+  随后显示暂无可用更新。启动目录的四个文件哈希与安装前相同，
+  没有发布新的内核副本。这项补丁没有触发跨内核升级。
+  从补丁安装后的盘派生 `recheck-web.qcow2` 再用 UEFI 启动，
+  Web 仍显示已是最新版本、12 月补丁已安装、暂无可用更新。
+  实际引导路径为 `/live/vmlinuz`，运行 `6.18.18.c1274-trim`，
+  `live-boot/` 为空，回写盘中四份原始启动文件的 SHA256 与补丁前一致。
+- 安装盘 `1.2.1200_3312` 在线升级到 `1.2.1202` 未通过。
+  启用目录重定向后，官方程序成功安装 trim 和新头文件，但安装
+  `linux-modules-trim-6.18.18.c1274-trim` 时缺少 `linux-image-6.18.18.c1274-trim`。
+  Web 重试仍只提供模块包，原始 `/boot` 四个文件哈希未变。
+  `/usr/trim/etc/version` 已写入 1.2.1202，但仍运行 `6.18.51.c1221-trim`。
+  保留 `ext4.raw`、`before-update.qcow2` 和 `after-update.qcow2` 的完整依赖链。
+  最后一块盘是升级失败的现场。
+- 使用以失败盘为基础的 `post-check.qcow2` 启动，能进入 Web 桌面，用户文件仍在。
+  SSH、PostgreSQL 和 trim_nginx 已运行。PostgreSQL 仅监听回环地址，
+  docker 和 nut-server 启动失败。以上为升级中断后的状态，未修改回写内容进行修复。
+
 ## 已验证范围
 
 ### 2026-12-31 引导与压缩

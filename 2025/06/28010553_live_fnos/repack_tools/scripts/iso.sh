@@ -11,9 +11,12 @@ touch ".disk/fnos-$id"
 cp .disk/live-uuid "$work/marker/conf/uuid.conf"
 # 内核要求追加的未压缩 newc 归档从 4 字节边界开始。
 truncate -s %4 live/initrd.img
-(cd "$work/marker" && printf '%s\n' conf conf/uuid.conf | cpio -o -H newc --quiet) >>live/initrd.img
+(cd "$work/marker" && printf '%s\n' conf conf/uuid.conf | cpio -o -H newc --quiet) >live/medium.cpio
+cat live/medium.cpio >>live/initrd.img
 sed "s/@MEDIA_ID@/$id/g" /tools/templates/grub-embed.cfg >"$work/embed.cfg"
-cp /tools/templates/{grub,advanced}.cfg boot/grub/
+cp /tools/templates/{grub,advanced,persistence}.cfg boot/grub/
+[[ ${PERSISTENCE_LABEL:-} =~ ^[a-zA-Z0-9_.-]*$ ]] || exit 1
+sed -i "s/@LABEL@/${PERSISTENCE_LABEL:-}/g" boot/grub/grub.cfg
 [[ $version =~ ^[0-9.]+$ && $kernel =~ ^[a-zA-Z0-9._+-]+$ ]] || exit 1
 cp -r /tools/mods/. boot/grub/
 cp /tools/repack-build.txt boot/grub/
@@ -25,7 +28,7 @@ msgstr "   fnOS LiveCD $version  |  Linux $kernel  |  GRUB %s\n                 
 EOF
 for cfg in "$work/embed.cfg" boot/grub/*.cfg; do grub-script-check "$cfg"; done
 
-modules="part_gpt part_msdos fat iso9660 search search_fs_file normal configfile linux read echo test true regexp gettext"
+modules="part_gpt part_msdos fat iso9660 search search_fs_file normal configfile linux read echo test true regexp gettext ext2 btrfs xfs exfat loadenv"
 embed="boot/grub/grub.cfg=$work/embed.cfg"
 grub-mkstandalone -O i386-pc --install-modules="$modules biosdisk" --modules="$modules biosdisk" \
     --locales="" --themes="" --fonts="" -o "$work/core.img" "$embed"

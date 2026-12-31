@@ -1,7 +1,6 @@
 #!/bin/bash
 # 在目标系统中运行，绝不使用构建机的 uname -r。
 set -euo pipefail
-kernel=$1
 : > /etc/fstab
 for link in vmlinuz initrd.img; do
     for suffix in '' .old; do
@@ -45,8 +44,3 @@ cat >"$dropin/live.conf" <<EOF
 ExecStartPre=/bin/chown -R postgres:postgres /var/lib/postgresql/$major/main
 ExecStartPre=/bin/chmod 700 /var/lib/postgresql/$major/main
 EOF
-
-# 显式加入启动介质和根文件系统驱动，不依赖构建机设备探测。
-printf '\n%s\n' loop squashfs overlay isofs sr_mod sd_mod ahci ata_piix usb_storage uas xhci_pci virtio_blk virtio_scsi >> /etc/initramfs-tools/modules
-depmod -a "$kernel"
-mkinitramfs -o /boot/initrd.live "$kernel"
